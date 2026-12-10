@@ -96,6 +96,9 @@ protected:
 
   //Delta D (solution of the Jacobian system)
   Vector<double> displacement_correction;
+
+  Tensor<2, dim> P(const Tensor<2, dim> &F);
+  Tensor<4, dim> A(const Tensor<2, dim> &F);
 };
 
 #endif

@@ -222,3 +222,49 @@ void CardiacMechanics::output() const{
     
 }
 
+Tensor<2, CardiacMechanics::dim> CardiacMechanics::P(const Tensor<2, dim> &F) {
+  // move it constants
+  double mu = 3000.0;
+  double k  = 30000.0;
+  double J = determinant(F); // tensor rank 2
+  Tensor<2, dim> FinvT = transpose(invert(F));
+  Tensor<2, dim> C = transpose(F) * F;
+  double I1 = trace(C);
+  double I1_bar =  std::pow(J, -2.0 / 3) * I1;
+
+  Tensor<2, dim> P = mu * std::pow(J, -2.0 / 3) * F - (mu / 3) * I1_bar * FinvT
+    + (k / 2) * (std::pow(J, 2) - 1) * FinvT;
+  return P;
+}
+
+
+Tensor<4, CardiacMechanics::dim> CardiacMechanics::A(const Tensor<2, dim> &F) {
+  const double mu    = 3000.0;
+  const double kappa = 30000.0;
+
+  const double J             = determinant(F);
+  const double Jm23          = std::pow(J, -2.0 / 3.0);
+  const Tensor<2, dim> FinvT = transpose(invert(F));
+  const double I1            = scalar_product(F, F);
+  const double I1_bar        = Jm23 * I1;
+
+  Tensor<4, dim> A;
+
+  for (unsigned int i = 0; i < dim; ++i)
+    for (unsigned int J_ = 0; J_ < dim; ++J_)
+      A[i][J_][i][J_] += mu * Jm23;
+
+  A += -(2.0 * mu / 3.0) * Jm23 * outer_product(F, FinvT);
+  A += -(2.0 * mu / 3.0) * Jm23 * outer_product(FinvT, F);
+  A += (2.0 * mu / 9.0) * I1_bar * outer_product(FinvT, FinvT);
+  A += kappa * J * J * outer_product(FinvT, FinvT);
+
+  const double d_coeff = (mu / 3.0) * I1_bar - 0.5 * kappa * (J * J - 1.0);
+  for (unsigned int i = 0; i < dim; ++i)
+    for (unsigned int J_ = 0; J_ < dim; ++J_)
+      for (unsigned int k = 0; k < dim; ++k)
+        for (unsigned int L = 0; L < dim; ++L)
+          A[i][J_][k][L] += d_coeff * FinvT[i][L] * FinvT[k][J_];
+
+  return A;
+}
