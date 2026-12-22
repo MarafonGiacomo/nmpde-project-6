@@ -182,7 +182,8 @@ void CardiacMechanics::assemble(){
             }
             F += displacement_gradients[q];
 
-
+            // ????
+            // aren't those reinitializing A and P at 0 instead of using the actual functions?
             Tensor<4, dim> A;
             Tensor<2, dim> P;
 
@@ -194,6 +195,8 @@ void CardiacMechanics::assemble(){
           for (unsigned int i = 0; i < dofs_per_cell; ++i){
 
             const Tensor<2,dim> gradient_phi_i = fe_values[displacement].gradient(i,q);
+
+            //building system_rhs = -residual
             cell_rhs(i) -= scalar_product(gradient_phi_i, P) * fe_values.JxW(q);
 
             for (unsigned int j = 0; j < dofs_per_cell; ++j){
@@ -206,6 +209,8 @@ void CardiacMechanics::assemble(){
       cell->get_dof_indices(dof_indices);
 
       jacobian.add(dof_indices, cell_matrix);
+      
+      //building system_rhs = -residual
       system_rhs.add(dof_indices, cell_rhs);
     }
 
@@ -215,6 +220,85 @@ void CardiacMechanics::assemble(){
 
 void CardiacMechanics::solve(){
 
+  // Newton method copied from solve_newton() in lab 5
+  // TO ADAPT TO THE PROJECT
+  //
+  // pcout << "===============================================" << std::endl;
+  //
+  // const unsigned int n_max_iters = 1000;
+  // const double residual_tolerance = 1e-6;
+  //
+  // unsigned int n_iter = 0;
+  // double residual_norm = residual_tolerance + 1;
+  //
+  // while (n_iter < n_max_iters && residual_norm > residual_tolerance)
+  //   {
+  //     assemble_system();
+  //     residual_norm = residual_vector.l2_norm();
+  //
+  //     pcout << "Newton iteration " << n_iter << "/" << n_max_iters
+  //           << " - ||r|| = " << std::scientific << std::setprecision(6)
+  //           << residual_norm << std::flush;
+  //
+  //     // We actually solve the system only if the residual is larger than the tolerance.
+  //     if (residual_norm > residual_tolerance)
+  //       {
+  //         solve_system(); // CALLS MY FUNCTION
+  //
+  //         solution_owned += delta_owned;
+  //         solution = solution_owned;
+  //       }
+  //     else
+  //       {
+  //         pcout << " < tolerance" << std::endl;
+  //       }
+  //
+  //     ++n_iter;
+  //   }
+  //
+  // pcout << "===============================================" << std::endl;
+}
+
+void
+CardiacMechanics::solve_system()
+{
+  // The solver stops when the residual is 10^6 times smaller than the right-hand side (same choice as in lab 5).
+  SolverControl solver_control(1000, 1e-6 * system_rhs.l2_norm());
+
+  // GMRES instead of CG: the jacobian is symmetric, but with large deformations it can stop being positive definite.
+  // to test how bad it would be (maybe keeping CG is fine idk)
+  SolverGMRES<Vector<double>> solver(solver_control);
+
+  // Simple preconditioner already in deal.II, left here cuz im lazy
+  // PreconditionSSOR<SparseMatrix<double>> preconditioner;
+  // preconditioner.initialize(jacobian, PreconditionSSOR<SparseMatrix<double>>::AdditionalData(1.0));
+
+  // Bro said
+  // "We need to use other libraries with dealii wrappers for advanced preconditioning" 
+  // (TA, lab 3, 50:58): algebraic multigrid comes from Trilinos, used through deal.II.
+  TrilinosWrappers::PreconditionAMG preconditioner;
+  // get options for AMG
+  TrilinosWrappers::PreconditionAMG::AdditionalData amg_data;
+
+  // Tells AMG that the problem behaves like elasticity (supposedly)
+  amg_data.elliptic = true;
+
+  // "Algebraic multigrid not good when increasing r"
+  // with r > 1 this setting made for higher degree elements should be turned on.
+  amg_data.higher_order_elements = (r > 1);
+
+  // Tells AMG stuff it needs to be faster
+  // DoFTools::extract_rigid_body_modes
+  // tbf I'm not too sure abt this one but uhm apparently it is needed / to test
+  DoFTools::extract_constant_modes(dof_handler, ComponentMask(), amg_data.constant_modes);
+
+  //(re)initialize precond
+  preconditioner.initialize(jacobian, amg_data);
+
+  // Finds the Newton step: displacement_correction such that jacobian * displacement_correction = -residual.
+  // system_rhs = -residual
+  solver.solve(jacobian, displacement_correction, system_rhs, preconditioner);
+  std::cout << "   " << solver_control.last_step() << " GMRES iterations" << std::endl;
 }
 
 void CardiacMechanics::output() const{

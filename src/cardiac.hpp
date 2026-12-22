@@ -16,7 +16,9 @@
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <deal.II/lac/precondition.h>
 #include <deal.II/lac/solver_cg.h>
+#include <deal.II/lac/solver_gmres.h>
 #include <deal.II/lac/sparse_matrix.h>
+#include <deal.II/lac/trilinos_precondition.h>
 #include <deal.II/lac/vector.h>
 
 #include <deal.II/numerics/data_out.h>
@@ -62,6 +64,10 @@ public:
   
 
 protected:
+  // Solve the tangent problem.
+  void
+  solve_system();
+
   // Number of elements.
   const unsigned int N_el;
 
