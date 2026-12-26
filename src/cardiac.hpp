@@ -2,6 +2,7 @@
 #define POISSON_1D_HPP
 
 #include <deal.II/base/quadrature_lib.h>
+#include <deal.II/base/types.h>
 
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/dofs/dof_tools.h>
@@ -37,6 +38,8 @@ class CardiacMechanics
 public:
 
   static constexpr unsigned int dim = 3;
+  static constexpr types::boundary_id dirichlet_boundary_id   = 0; // x = 0
+  static constexpr types::boundary_id endocardium_boundary_id = 1; // x = 10
 
   // Constructor.
   CardiacMechanics(const std::string &mesh_type_, const std::string &mesh_file_name_,const unsigned int &N_el_, const unsigned int &r_, const std::function<double(const Point<dim> &)> &h_)
@@ -104,6 +107,8 @@ protected:
 
   Tensor<2, dim> P(const Tensor<2, dim> &F);
   Tensor<4, dim> A(const Tensor<2, dim> &F);
+
+  void set_boundary_ids();
 };
 
 #endif

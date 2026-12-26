@@ -10,6 +10,7 @@
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/grid/grid_in.h>
 
+#include <cmath>
 #include <memory>
 #include <memory>
 
@@ -46,6 +47,8 @@ void CardiacMechanics::setup(){
         grid_out.write_vtk(mesh, output);
 
         std::cout << "Number of cells: " << mesh.n_active_cells() << std::endl;
+
+        set_boundary_ids();
     }
 
     std::cout << std::endl;
@@ -213,9 +216,23 @@ void CardiacMechanics::assemble(){
       jacobian.add(dof_indices, cell_matrix);
       system_rhs.add(dof_indices, cell_rhs);
     }
+}
 
-
-
+void CardiacMechanics::set_boundary_ids()
+{
+  const double tol = 1e-12;
+  for (const auto &cell : mesh.active_cell_iterators())
+    for (const auto &face : cell->face_iterators())
+      if (face->at_boundary())
+        {
+          const Point<dim> center = face->center();
+          if (std::abs(center[0] - 0.0) < tol)
+            face->set_boundary_id(dirichlet_boundary_id);
+          else if (std::abs(center[0] - 10.0) < tol)
+            face->set_boundary_id(endocardium_boundary_id); // endocardium
+          else
+            face->set_boundary_id(2); // epicardium h = 0
+        }
 }
 
 void CardiacMechanics::solve(){
