@@ -13,16 +13,23 @@ using namespace dealii;
 constexpr int r = 2;
 constexpr int Nh = 100;
 
-// constexpr std::string mesh_file_name = "in_mesh_path.vtk";
+// mesh file path
+const std::string mesh_file_name = "../mesh/lv-h07.msh";
 
-int main(){
+int main(int argc, char *argv[]){
 
     constexpr int dim = CardiacMechanics::dim;
 
+    const std::string mesh_type = (argc > 1) ? argv[1] : "box";
+    if (mesh_type != "box" && mesh_type != "lv"){
+        std::cerr << "Unknown mesh " << mesh_type << ": use box or lv" << std::endl;
+        return 1;
+    }
+
     const auto h = [](const Point<dim> &p){return 0.0;};
 
-    CardiacMechanics problem(Nh, r, h);
-    
+    CardiacMechanics problem(mesh_type, mesh_file_name, Nh, r, h);
+
     problem.setup();
 
 }

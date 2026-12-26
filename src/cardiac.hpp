@@ -42,9 +42,9 @@ public:
   static constexpr types::boundary_id endocardium_boundary_id = 1; // x = 10
 
   // Constructor.
-  CardiacMechanics(const unsigned int &N_el_, const unsigned int &r_, const std::function<double(const Point<dim> &)> &h_) 
-  : 
-  N_el(N_el_), r(r_), h(h_){}
+  CardiacMechanics(const std::string &mesh_type_, const std::string &mesh_file_name_,const unsigned int &N_el_, const unsigned int &r_, const std::function<double(const Point<dim> &)> &h_)
+  :
+  mesh_type(mesh_type_), mesh_file_name(mesh_file_name_), N_el(N_el_), r(r_), h(h_){}
 
   // Initialization.
   void
@@ -62,9 +62,14 @@ public:
   void
   output() const;
 
-  
+
 
 protected:
+  // Mesh: "box" or "lv".
+  const std::string mesh_type;
+
+  // gmsh mesh file, read when mesh_type == "lv".
+  const std::string mesh_file_name;
   // Number of elements.
   const unsigned int N_el;
 
