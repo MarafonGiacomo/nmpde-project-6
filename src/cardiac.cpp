@@ -8,47 +8,46 @@
 #include <deal.II/fe/fe.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
+#include <deal.II/grid/grid_in.h>
 
 #include <memory>
 #include <memory>
 
 void CardiacMechanics::setup(){
-    
+
     std::cout << "Mesh initialization" << std::endl;
     {
-        const std::vector<unsigned int> subdivision = {10 , 4, 2};
-        
-        const Point<dim> bottom_left(0.0, 0.0, 0.0);
-        const Point<dim> top_right(10.0, 4.0, 2.0);
+        if (mesh_type == "box") {
+            const std::vector<unsigned int> subdivision = {10 , 4, 2};
 
-        GridGenerator::subdivided_hyper_rectangle(
-            mesh,
-            subdivision,
-            bottom_left,
-            top_right,
-            true
-        );
+            const Point<dim> bottom_left(0.0, 0.0, 0.0);
+            const Point<dim> top_right(10.0, 4.0, 2.0);
+
+            GridGenerator::subdivided_hyper_rectangle(
+                mesh,
+                subdivision,
+                bottom_left,
+                top_right,
+                true
+            );
+        }
+        else {
+            // reading the mesh from the mesh files - by default it is the lv-07.msh
+            GridIn<dim> grid_in;
+            grid_in.attach_triangulation(mesh);
+
+            std::ifstream mesh_file(mesh_file_name);
+            grid_in.read_msh(mesh_file);
+        }
 
         GridOut grid_out;
 
         std::ofstream output ("cardiac_mesh.vtk");
         grid_out.write_vtk(mesh, output);
 
-
-        /*
-            OR:
-
-                GridIn<dim> grid_in;
-                grid_in.attach_triangulation(mesh);
-
-                std::ifstream mesh_file(mesh_file_name);
-                grid_in.read_msh(mesh_file);
-        
-        */
-
         std::cout << "Number of cells: " << mesh.n_active_cells() << std::endl;
     }
-    
+
     std::cout << std::endl;
     std::cout << "Initializing FEM" << std::endl;
 
@@ -56,19 +55,25 @@ void CardiacMechanics::setup(){
         /*
             This creates 3 identical FE spaces for the dimentions of our solution
             FE_Q is referring to the type of subdivision done (hexaedral)
-            if we want tetrahedra then we should use Simplex method (like in lab). It just depends on the mesh. 
-        
+            if we want tetrahedra then we should use Simplex method (like in lab). It just depends on the mesh.
+
             since we are workinig in R3, we need a fe for x,y,z. They are exactly identical.
         */
-        fe = std::make_unique<FESystem<dim>>(FE_Q<dim>(r), dim);
+        if (mesh_type == "box")
+            fe = std::make_unique<FESystem<dim>>(FE_Q<dim>(r), dim);
+        else
+            fe = std::make_unique<FESystem<dim>>(FE_SimplexP<dim>(r), dim);
         std::cout << "Degree: " << fe->degree << std::endl;
         std::cout << "DdFs per cell: " << fe->dofs_per_cell << std::endl;
-    
+
         /*
-            The quadrature is referring to the domain, it's the same exact thing as the lab one. 
-            we don't use the simplex just because we have a hexaedral composed domain. 
+            The quadrature is referring to the domain, it's the same exact thing as the lab one.
+            we don't use the simplex just because we have a hexaedral composed domain.
         */
-        quadrature = std::make_unique<QGauss<dim>>(r+1);
+        if (mesh_type == "box")
+            quadrature = std::make_unique<QGauss<dim>>(r+1);
+        else
+            quadrature = std::make_unique<QGaussSimplex<dim>>(r+1);
         std::cout << "Quadrature points per cell: " << quadrature->size() << std::endl;
     }
 
@@ -94,10 +99,10 @@ void CardiacMechanics::setup(){
     /*
         sparsity pattern is used to initialize the sparsity pattern of the Jacobian.
         since we are using Lagrangian basises, basis that are not close, don't interact.
-        Giving the sparsity_patter.svg patter. 
+        Giving the sparsity_patter.svg patter.
     */
     {
-        
+
         DynamicSparsityPattern dsp(dof_handler.n_dofs());
         DoFTools::make_sparsity_pattern(dof_handler,dsp);
         sparsity_pattern.copy_from(dsp);
@@ -116,7 +121,7 @@ void CardiacMechanics::setup(){
         sparsity_pattern.print_svg(output);
     }
 
-    
+
 }
 
 void CardiacMechanics::assemble(){
@@ -137,15 +142,15 @@ void CardiacMechanics::assemble(){
                             update_quadrature_points | update_JxW_values);
 
   /*
-    We need an extractor because we have three components on the displacement. 
+    We need an extractor because we have three components on the displacement.
     This simply allows for fe_values to consider each component of our displacemnte, starting from the first, 0 -> x.
   */
   const FEValuesExtractors::Vector displacement(0);
 
   /*
     Needed since F = I + nabla(d)
-    and d = sum( Dj * basis j). Taking the gradient produces a 3x3 matrix (second rank tensor). 
-  
+    and d = sum( Dj * basis j). Taking the gradient produces a 3x3 matrix (second rank tensor).
+
   */
   std::vector<Tensor<2,dim>> displacement_gradients(n_q);
 
@@ -163,7 +168,7 @@ void CardiacMechanics::assemble(){
       fe_values.reinit(cell);
 
       /*
-        simply taking the gradients of u. 
+        simply taking the gradients of u.
       */
       fe_values[displacement].get_function_gradients(
         solution,
@@ -174,7 +179,7 @@ void CardiacMechanics::assemble(){
       cell_rhs = 0.0;
 
       for (unsigned int q = 0; q < n_q; ++q){
-        
+
             // F = I + nabla(d)
             Tensor<2, dim> F;
             for(int i = 0; i<dim; i++){
@@ -186,10 +191,10 @@ void CardiacMechanics::assemble(){
             Tensor<4, dim> A = CardiacMechanics::A(F);
             Tensor<2, dim> P = CardiacMechanics::P(F);
 
-    
+
           /*
-            Epic Tensor operations here. 
-            fe_values[displacement].value/gradient just tells to not return scalar/vector but vector/Tensor. 
+            Epic Tensor operations here.
+            fe_values[displacement].value/gradient just tells to not return scalar/vector but vector/Tensor.
           */
           for (unsigned int i = 0; i < dofs_per_cell; ++i){
 
@@ -236,8 +241,6 @@ void CardiacMechanics::solve(){
 }
 
 void CardiacMechanics::output() const{
-
-    
 }
 
 Tensor<2, CardiacMechanics::dim> CardiacMechanics::P(const Tensor<2, dim> &F) {
