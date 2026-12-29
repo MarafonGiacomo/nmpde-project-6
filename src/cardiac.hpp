@@ -41,6 +41,8 @@ public:
   static constexpr types::boundary_id epicardium_boundary_id  = 2;
   static constexpr types::boundary_id dirichlet_boundary_id   = 3; // base
 
+  static constexpr double pressure = 5.0;
+
   // Constructor.
   CardiacMechanics(const std::string &mesh_file_name_,const unsigned int &N_el_, const unsigned int &r_, const std::function<double(const Point<dim> &)> &h_)
   :
@@ -83,6 +85,9 @@ protected:
 
   // Quadrature formula
   std::unique_ptr<Quadrature<dim>> quadrature;
+
+  // Face quadrature for Neumann integrals.
+  std::unique_ptr<Quadrature<dim - 1>> quadrature_face;
 
   // DoF handler
   DoFHandler<dim> dof_handler;

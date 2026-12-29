@@ -19,5 +19,6 @@ int main(){
     CardiacMechanics problem(mesh_file_name, Nh, r, h);
 
     problem.setup();
+    problem.assemble();
 
 }

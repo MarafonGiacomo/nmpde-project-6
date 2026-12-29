@@ -1,14 +1,19 @@
 #include "cardiac.hpp"
+#include <deal.II/base/function.h>
 #include <deal.II/base/types.h>
 #include <deal.II/fe/fe.h>
 #include <deal.II/fe/fe_update_flags.h>
+#include <deal.II/fe/fe_values.h>
 #include <deal.II/fe/fe_values_extractors.h>
 #include <deal.II/lac/precondition.h>
+#include <deal.II/numerics/matrix_tools.h>
+#include <deal.II/numerics/vector_tools.h>
 #include <deal.II/numerics/vector_tools_common.h>
 #include <deal.II/fe/fe.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/grid/grid_in.h>
 
+#include <map>
 #include <memory>
 #include <memory>
 
@@ -50,6 +55,9 @@ void CardiacMechanics::setup(){
         */
         quadrature = std::make_unique<QGaussSimplex<dim>>(r+1);
         std::cout << "Quadrature points per cell: " << quadrature->size() << std::endl;
+
+        quadrature_face = std::make_unique<QGaussSimplex<dim - 1>>(r+1);
+        std::cout << "Quadrature points per face: " << quadrature_face->size() << std::endl;
     }
 
     std::cout << std::endl;
@@ -188,6 +196,60 @@ void CardiacMechanics::assemble(){
       jacobian.add(dof_indices, cell_matrix);
       system_rhs.add(dof_indices, cell_rhs);
     }
+
+  const unsigned int n_q_face = quadrature_face->size();
+  FEFaceValues<dim> fe_face_values(*fe,
+                                   *quadrature_face,
+                                   update_values | update_normal_vectors |
+                                     update_JxW_values);
+
+  for (const auto &cell : dof_handler.active_cell_iterators())
+    {
+      if (!cell->at_boundary())
+        continue;
+
+      cell->get_dof_indices(dof_indices);
+      cell_rhs = 0.0;
+
+      for (unsigned int f = 0; f < cell->n_faces(); ++f)
+        {
+          if (cell->face(f)->at_boundary() &&
+              cell->face(f)->boundary_id() == endocardium_boundary_id)
+            {
+              fe_face_values.reinit(cell, f);
+
+              for (unsigned int q = 0; q < n_q_face; ++q)
+                {
+                  for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                    {
+                      cell_rhs(i) -=
+                        pressure *
+                        scalar_product(fe_face_values.normal_vector(q),
+                                       fe_face_values[displacement].value(i, q)) *
+                        fe_face_values.JxW(q);
+                    }
+                }
+            }
+          // Epicardium (id 2): homogeneous Neumann, nothing to assemble.
+        }
+
+      system_rhs.add(dof_indices, cell_rhs);
+    }
+
+  std::map<types::global_dof_index, double> boundary_values;
+  std::map<types::boundary_id, const Function<dim> *> boundary_functions;
+  Functions::ZeroFunction<dim> zero_function(dim);
+  boundary_functions[dirichlet_boundary_id] = &zero_function;
+
+  VectorTools::interpolate_boundary_values(dof_handler,
+                                           boundary_functions,
+                                           boundary_values);
+
+  displacement_correction = 0.0;
+  MatrixTools::apply_boundary_values(boundary_values,
+                                     jacobian,
+                                     displacement_correction,
+                                     system_rhs);
 }
 
 void CardiacMechanics::solve(){
