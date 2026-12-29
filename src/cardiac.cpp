@@ -200,8 +200,9 @@ void CardiacMechanics::assemble(){
   const unsigned int n_q_face = quadrature_face->size();
   FEFaceValues<dim> fe_face_values(*fe,
                                    *quadrature_face,
-                                   update_values | update_normal_vectors |
-                                     update_JxW_values);
+                                   update_values | update_gradients | update_normal_vectors | update_JxW_values);
+
+  std::vector<Tensor<2, dim>> face_displacement_gradients(n_q_face);
 
   for (const auto &cell : dof_handler.active_cell_iterators())
     {
@@ -209,7 +210,8 @@ void CardiacMechanics::assemble(){
         continue;
 
       cell->get_dof_indices(dof_indices);
-      cell_rhs = 0.0;
+      cell_matrix = 0.0;
+      cell_rhs    = 0.0;
 
       for (unsigned int f = 0; f < cell->n_faces(); ++f)
         {
@@ -217,22 +219,50 @@ void CardiacMechanics::assemble(){
               cell->face(f)->boundary_id() == endocardium_boundary_id)
             {
               fe_face_values.reinit(cell, f);
+              fe_face_values[displacement].get_function_gradients(solution, face_displacement_gradients);
 
               for (unsigned int q = 0; q < n_q_face; ++q)
                 {
+                  // F = I + nabla(d) on the face
+                  Tensor<2, dim> F;
+                  for (int i = 0; i < dim; ++i) F[i][i] = 1.0;
+
+                  F += face_displacement_gradients[q];
+
+                  const double J                  = determinant(F);
+                  const Tensor<2, dim> FinvT      = transpose(invert(F));
+                  const Tensor<4, dim> H_tensor   = CardiacMechanics::H(F);
+                  const Tensor<1, dim> N          = fe_face_values.normal_vector(q);
+                  const Tensor<1, dim> follower_N = J * (FinvT * N);
+
                   for (unsigned int i = 0; i < dofs_per_cell; ++i)
                     {
-                      cell_rhs(i) -=
-                        pressure *
-                        scalar_product(fe_face_values.normal_vector(q),
-                                       fe_face_values[displacement].value(i, q)) *
-                        fe_face_values.JxW(q);
+                      const Tensor<1, dim> phi_i = fe_face_values[displacement].value(i, q);
+
+                      cell_rhs(i) -= pressure * scalar_product(follower_N, phi_i) * fe_face_values.JxW(q);
+
+                      for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                        {
+                          const Tensor<2, dim> gradient_phi_j = fe_face_values[displacement].gradient(j, q);
+
+                          // (H : grad(phi_j))_ab = H_abkl * (grad phi_j)_kl
+                          Tensor<2, dim> H_grad;
+                          for (unsigned int a = 0; a < dim; ++a)
+                            for (unsigned int b = 0; b < dim; ++b)
+                              for (unsigned int k = 0; k < dim; ++k)
+                                for (unsigned int l = 0; l < dim; ++l)
+                                  H_grad[a][b] += H_tensor[a][b][k][l] * gradient_phi_j[k][l];
+
+                          const Tensor<1, dim> H_grad_N = H_grad * N;
+                          cell_matrix(i, j) += pressure * scalar_product(H_grad_N, phi_i) * fe_face_values.JxW(q);
+                        }
                     }
                 }
             }
           // Epicardium (id 2): homogeneous Neumann, nothing to assemble.
         }
 
+      jacobian.add(dof_indices, cell_matrix);
       system_rhs.add(dof_indices, cell_rhs);
     }
 
@@ -322,4 +352,20 @@ Tensor<4, CardiacMechanics::dim> CardiacMechanics::A(const Tensor<2, dim> &F) {
           A[i][J_][k][L] += d_coeff * FinvT[i][L] * FinvT[k][J_];
 
   return A;
+}
+
+
+Tensor<4, CardiacMechanics::dim> CardiacMechanics::H(const Tensor<2, dim> &F)
+{
+  const double J             = determinant(F);
+  const Tensor<2, dim> FinvT = transpose(invert(F));
+
+  Tensor<4, dim> H_tensor;
+  for (unsigned int a = 0; a < dim; ++a)
+    for (unsigned int b = 0; b < dim; ++b)
+      for (unsigned int k = 0; k < dim; ++k)
+        for (unsigned int l = 0; l < dim; ++l)
+          H_tensor[a][b][k][l] = J * (FinvT[a][b] * FinvT[k][l] - FinvT[a][l] * FinvT[k][b]);
+
+  return H_tensor;
 }
