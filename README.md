@@ -43,10 +43,8 @@ $ make
 ### Running
 The executable will be created in `build`. From `build`, run
 ```bash
-$ ./cardiac_mesh box
-$ ./cardiac_mesh lv
+$ ./cardiac_mesh
 ```
-- `box` (also the default, without argument): test slab [0,10]x[0,4]x[0,2] with 10x4x2 hexahedra, built in the code; Q2 elements.
-- `lv`: the left ventricle, read from `../mesh/lv-h07.msh` (path set in `src/main.cpp`; generate the mesh first, see above); tetrahedra, P2 elements (`FE_SimplexP`, `QGaussSimplex`).
+The left ventricle is read from `../mesh/lv-h07.msh` (path set in `src/main.cpp`; generate the mesh first, see above); tetrahedra, P2 elements (`FE_SimplexP`, `QGaussSimplex`).
 
-Both write `cardiac_mesh.vtk` (the mesh as read by deal.II) and `sparsity_pattern.svg` in the current directory.
+The program writes `cardiac_mesh.vtk` (the mesh as read by deal.II) and `sparsity_pattern.svg` in the current directory.

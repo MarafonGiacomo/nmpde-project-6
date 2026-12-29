@@ -6,11 +6,9 @@
 #include <deal.II/lac/precondition.h>
 #include <deal.II/numerics/vector_tools_common.h>
 #include <deal.II/fe/fe.h>
-#include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/grid/grid_in.h>
 
-#include <cmath>
 #include <memory>
 #include <memory>
 
@@ -18,28 +16,12 @@ void CardiacMechanics::setup(){
 
     std::cout << "Mesh initialization" << std::endl;
     {
-        if (mesh_type == "box") {
-            const std::vector<unsigned int> subdivision = {10 , 4, 2};
+        // reading the mesh from the mesh files - by default it is the lv-07.msh
+        GridIn<dim> grid_in;
+        grid_in.attach_triangulation(mesh);
 
-            const Point<dim> bottom_left(0.0, 0.0, 0.0);
-            const Point<dim> top_right(10.0, 4.0, 2.0);
-
-            GridGenerator::subdivided_hyper_rectangle(
-                mesh,
-                subdivision,
-                bottom_left,
-                top_right,
-                true
-            );
-        }
-        else {
-            // reading the mesh from the mesh files - by default it is the lv-07.msh
-            GridIn<dim> grid_in;
-            grid_in.attach_triangulation(mesh);
-
-            std::ifstream mesh_file(mesh_file_name);
-            grid_in.read_msh(mesh_file);
-        }
+        std::ifstream mesh_file(mesh_file_name);
+        grid_in.read_msh(mesh_file);
 
         GridOut grid_out;
 
@@ -47,8 +29,6 @@ void CardiacMechanics::setup(){
         grid_out.write_vtk(mesh, output);
 
         std::cout << "Number of cells: " << mesh.n_active_cells() << std::endl;
-
-        set_boundary_ids();
     }
 
     std::cout << std::endl;
@@ -57,26 +37,18 @@ void CardiacMechanics::setup(){
     {
         /*
             This creates 3 identical FE spaces for the dimentions of our solution
-            FE_Q is referring to the type of subdivision done (hexaedral)
-            if we want tetrahedra then we should use Simplex method (like in lab). It just depends on the mesh.
+            FE_SimplexP is used because the LV mesh is tetrahedral.
 
             since we are workinig in R3, we need a fe for x,y,z. They are exactly identical.
         */
-        if (mesh_type == "box")
-            fe = std::make_unique<FESystem<dim>>(FE_Q<dim>(r), dim);
-        else
-            fe = std::make_unique<FESystem<dim>>(FE_SimplexP<dim>(r), dim);
+        fe = std::make_unique<FESystem<dim>>(FE_SimplexP<dim>(r), dim);
         std::cout << "Degree: " << fe->degree << std::endl;
         std::cout << "DdFs per cell: " << fe->dofs_per_cell << std::endl;
 
         /*
             The quadrature is referring to the domain, it's the same exact thing as the lab one.
-            we don't use the simplex just because we have a hexaedral composed domain.
         */
-        if (mesh_type == "box")
-            quadrature = std::make_unique<QGauss<dim>>(r+1);
-        else
-            quadrature = std::make_unique<QGaussSimplex<dim>>(r+1);
+        quadrature = std::make_unique<QGaussSimplex<dim>>(r+1);
         std::cout << "Quadrature points per cell: " << quadrature->size() << std::endl;
     }
 
@@ -216,23 +188,6 @@ void CardiacMechanics::assemble(){
       jacobian.add(dof_indices, cell_matrix);
       system_rhs.add(dof_indices, cell_rhs);
     }
-}
-
-void CardiacMechanics::set_boundary_ids()
-{
-  const double tol = 1e-12;
-  for (const auto &cell : mesh.active_cell_iterators())
-    for (const auto &face : cell->face_iterators())
-      if (face->at_boundary())
-        {
-          const Point<dim> center = face->center();
-          if (std::abs(center[0] - 0.0) < tol)
-            face->set_boundary_id(dirichlet_boundary_id);
-          else if (std::abs(center[0] - 10.0) < tol)
-            face->set_boundary_id(endocardium_boundary_id); // endocardium
-          else
-            face->set_boundary_id(2); // epicardium h = 0
-        }
 }
 
 void CardiacMechanics::solve(){

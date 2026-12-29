@@ -10,7 +10,6 @@
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_values.h>
 
-#include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/grid_out.h>
 #include <deal.II/grid/tria.h>
 
@@ -38,13 +37,14 @@ class CardiacMechanics
 public:
 
   static constexpr unsigned int dim = 3;
-  static constexpr types::boundary_id dirichlet_boundary_id   = 0; // x = 0
-  static constexpr types::boundary_id endocardium_boundary_id = 1; // x = 10
+  static constexpr types::boundary_id endocardium_boundary_id = 1;
+  static constexpr types::boundary_id epicardium_boundary_id  = 2;
+  static constexpr types::boundary_id dirichlet_boundary_id   = 3; // base
 
   // Constructor.
-  CardiacMechanics(const std::string &mesh_type_, const std::string &mesh_file_name_,const unsigned int &N_el_, const unsigned int &r_, const std::function<double(const Point<dim> &)> &h_)
+  CardiacMechanics(const std::string &mesh_file_name_,const unsigned int &N_el_, const unsigned int &r_, const std::function<double(const Point<dim> &)> &h_)
   :
-  mesh_type(mesh_type_), mesh_file_name(mesh_file_name_), N_el(N_el_), r(r_), h(h_){}
+  mesh_file_name(mesh_file_name_), N_el(N_el_), r(r_), h(h_){}
 
   // Initialization.
   void
@@ -65,10 +65,7 @@ public:
 
 
 protected:
-  // Mesh: "box" or "lv".
-  const std::string mesh_type;
-
-  // gmsh mesh file, read when mesh_type == "lv".
+  // gmsh mesh file for the left ventricle.
   const std::string mesh_file_name;
   // Number of elements.
   const unsigned int N_el;
@@ -107,8 +104,6 @@ protected:
 
   Tensor<2, dim> P(const Tensor<2, dim> &F);
   Tensor<4, dim> A(const Tensor<2, dim> &F);
-
-  void set_boundary_ids();
 };
 
 #endif
