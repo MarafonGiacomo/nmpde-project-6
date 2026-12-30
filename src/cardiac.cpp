@@ -207,9 +207,52 @@ void CardiacMechanics::solve(){
 
 
     //(solve linear system here : Jacobian * displacement_correction = system_rhs;
+    solve_system();
 
     solution += displacement_correction;
   }
+}
+
+void
+CardiacMechanics::solve_system()
+{
+  // The solver stops when the residual is 10^6 times smaller than the right-hand side (same choice as in lab 5).
+  SolverControl solver_control(1000, 1e-6 * system_rhs.l2_norm());
+
+  // GMRES instead of CG: the jacobian is symmetric, but with large deformations it can stop being positive definite.
+  // to test how bad it would be (maybe keeping CG is fine idk)
+  SolverGMRES<Vector<double>> solver(solver_control);
+
+  // Simple preconditioner already in deal.II, left here cuz im lazy
+  // PreconditionSSOR<SparseMatrix<double>> preconditioner;
+  // preconditioner.initialize(jacobian, PreconditionSSOR<SparseMatrix<double>>::AdditionalData(1.0));
+
+  // Bro said
+  // "We need to use other libraries with dealii wrappers for advanced preconditioning" 
+  // (TA, lab 3, 50:58): algebraic multigrid comes from Trilinos, used through deal.II.
+  TrilinosWrappers::PreconditionAMG preconditioner;
+  // get options for AMG
+  TrilinosWrappers::PreconditionAMG::AdditionalData amg_data;
+
+  // Tells AMG that the problem behaves like elasticity (supposedly)
+  amg_data.elliptic = true;
+
+  // "Algebraic multigrid not good when increasing r"
+  // with r > 1 this setting made for higher degree elements should be turned on.
+  amg_data.higher_order_elements = (r > 1);
+
+  // Tells AMG stuff it needs to be faster
+  // DoFTools::extract_rigid_body_modes
+  // tbf I'm not too sure abt this one but uhm apparently it is needed / to test
+  DoFTools::extract_constant_modes(dof_handler, ComponentMask(), amg_data.constant_modes);
+
+  //(re)initialize precond
+  preconditioner.initialize(jacobian, amg_data);
+
+  // Finds the Newton step: displacement_correction such that jacobian * displacement_correction = -residual.
+  // system_rhs = -residual
+  solver.solve(jacobian, displacement_correction, system_rhs, preconditioner);
+  std::cout << "   " << solver_control.last_step() << " GMRES iterations" << std::endl;
 }
 
 void CardiacMechanics::output() const{
